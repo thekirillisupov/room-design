@@ -85,9 +85,10 @@ export function initScene3d() {
   document.getElementById('btn-walls-full').addEventListener('click', () => setWallMode('full'));
   document.getElementById('btn-walls-low').addEventListener('click', () => setWallMode('low'));
   document.getElementById('btn-top-view').addEventListener('click', topView);
+  document.getElementById('btn-shot').addEventListener('click', exportSnapshot);
 
   onChange(what => {
-    if (['walls', 'openings', 'scale', 'settings', 'project', 'style'].includes(what)) {
+    if (['walls', 'openings', 'scale', 'settings', 'project', 'style', 'restore'].includes(what)) {
       needsStructureRebuild = true;
     }
     if (active) {
@@ -95,6 +96,7 @@ export function initScene3d() {
       syncFurniture();
     }
     if (what === 'project') { selected = null; framedOnce = false; syncPropsPanel(); }
+    if (what === 'restore') syncPropsPanel(); // selection may be gone after undo
   });
 
   renderer.setAnimationLoop(tick);
@@ -367,8 +369,37 @@ function syncFurniture() {
     }
     g.position.set(f.x, 0, f.z);
     g.rotation.y = f.rotY || 0;
+    g.scale.setScalar(f.scale || 1);
     if (f.color) applyTint(g, f.color);
   }
+}
+
+// Snap a furniture center to the nearest wall: back flush against the wall
+// face, rotated to face away from it. Returns null when no wall is close.
+function snapToWalls(x, z, depth) {
+  let best = null;
+  for (const wall of state.walls) {
+    const ax = M(wall.x1), az = M(wall.y1), bx = M(wall.x2), bz = M(wall.y2);
+    const dx = bx - ax, dz = bz - az;
+    const len2 = dx * dx + dz * dz;
+    if (len2 < 1e-6) continue;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / len2));
+    const px = ax + dx * t, pz = az + dz * t;
+    const dist = Math.hypot(x - px, z - pz);
+    const th = Math.max(0.04, M(wall.thickness));
+    if (dist > th / 2 + depth / 2 + 0.35) continue;
+    if (best && dist >= best.dist) continue;
+    const len = Math.sqrt(len2);
+    let nx = -dz / len, nz = dx / len;             // wall normal
+    if ((x - px) * nx + (z - pz) * nz < 0) { nx = -nx; nz = -nz; } // toward item
+    const off = th / 2 + depth / 2 + 0.01;
+    best = { dist, x: px + nx * off, z: pz + nz * off, rotY: Math.atan2(nx, nz) };
+  }
+  return best;
+}
+
+function furnitureDepth(f) {
+  return (CATALOG[f.type]?.d ?? 0.6) * (f.scale || 1);
 }
 
 // ---------- catalog UI ----------
@@ -446,8 +477,12 @@ function onPointerDown(e) {
   if (placing) {
     const p = floorPoint();
     if (p) {
+      // ghost already carries the wall-snapped position and rotation
+      const pos = ghost?.visible ? ghost.position : p;
       state.furniture.push({
-        id: uid(), type: placing, x: p.x, z: p.z, rotY: 0,
+        id: uid(), type: placing, x: pos.x, z: pos.z,
+        rotY: ghost?.visible ? ghost.rotation.y : 0,
+        scale: 1,
         color: CATALOG[placing].color,
       });
       emitChange('furniture');
@@ -483,7 +518,15 @@ function onPointerMove(e) {
   setPointer(e);
   if (placing && ghost) {
     const p = floorPoint();
-    if (p) { ghost.visible = true; ghost.position.set(p.x, 0, p.z); }
+    if (p) {
+      ghost.visible = true;
+      let x = p.x, z = p.z;
+      if (!e.altKey) {
+        const snap = snapToWalls(x, z, CATALOG[placing].d);
+        if (snap) { x = snap.x; z = snap.z; ghost.rotation.y = snap.rotY; }
+      }
+      ghost.position.set(x, 0, z);
+    }
     return;
   }
   if (dragging) {
@@ -492,8 +535,12 @@ function onPointerMove(e) {
     if (p && f) {
       f.x = p.x + dragging.offset.x;
       f.z = p.z + dragging.offset.z;
+      if (!e.altKey) {
+        const snap = snapToWalls(f.x, f.z, furnitureDepth(f));
+        if (snap) { f.x = snap.x; f.z = snap.z; f.rotY = snap.rotY; }
+      }
       const g = furnitureGroup.children.find(c => c.userData.furnitureId === f.id);
-      if (g) g.position.set(f.x, 0, f.z);
+      if (g) { g.position.set(f.x, 0, f.z); g.rotation.y = f.rotY || 0; }
     }
   }
 }
@@ -598,6 +645,26 @@ function syncPropsPanel() {
     addTitle(def?.label ?? f.type);
     addSwatches(f.color, c => { f.color = c; emitChange('furniture'); syncPropsPanel(); });
 
+    const sizeRow = document.createElement('div');
+    sizeRow.className = 'prop-row';
+    sizeRow.style.marginTop = '10px';
+    const sizeLab = document.createElement('label');
+    const fmtSize = v => `Size ×${Number(v).toFixed(2)}`;
+    sizeLab.textContent = fmtSize(f.scale || 1);
+    const sizeInp = document.createElement('input');
+    sizeInp.type = 'range';
+    sizeInp.min = '0.5'; sizeInp.max = '2'; sizeInp.step = '0.05';
+    sizeInp.value = f.scale || 1;
+    sizeInp.addEventListener('input', () => {
+      f.scale = parseFloat(sizeInp.value);
+      sizeLab.textContent = fmtSize(f.scale);
+      const g = furnitureGroup.children.find(c => c.userData.furnitureId === f.id);
+      if (g) g.scale.setScalar(f.scale);
+    });
+    sizeInp.addEventListener('change', () => emitChange('furniture'));
+    sizeRow.append(sizeLab, sizeInp);
+    body.appendChild(sizeRow);
+
     const btns = document.createElement('div');
     btns.style.display = 'flex';
     btns.style.gap = '6px';
@@ -662,9 +729,29 @@ function syncPropsPanel() {
     const p = document.createElement('p');
     p.className = 'muted';
     p.innerHTML = 'Click furniture, a wall or the floor to edit it.<br><br>' +
-      'Drag furniture to move, <b>R</b> to rotate, <b>Del</b> to remove.';
+      'Drag furniture to move — it snaps back-to-wall near walls, hold ' +
+      '<b>Alt</b> for free placement. <b>R</b> rotates, <b>Del</b> removes, ' +
+      '<b>Ctrl+Z</b> undoes.';
     body.appendChild(p);
   }
+}
+
+// ---------- PNG snapshot ----------
+
+function exportSnapshot() {
+  const helperWasVisible = selectionHelper.visible;
+  selectionHelper.visible = false;
+  renderer.render(scene, camera); // fresh frame: the GL buffer is not preserved
+  canvas.toBlob(blob => {
+    if (!blob) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `room-design-${new Date().toISOString().slice(0, 10)}.png`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }, 'image/png');
+  selectionHelper.visible = helperWasVisible;
+  setStatus('Snapshot saved as PNG.');
 }
 
 function setStatus(t) { statusEl.textContent = t; }

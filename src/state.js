@@ -36,6 +36,71 @@ export function onChange(fn) { listeners.add(fn); }
 export function emitChange(what = 'any') {
   for (const fn of listeners) fn(what);
   scheduleAutosave();
+  if (!restoring) recordHistory(what);
+}
+
+// ---------- undo / redo ----------
+// Snapshot-per-change history. The plan image is shared by reference
+// (immutable string), so snapshots stay cheap even with a large bitmap.
+
+const HISTORY_LIMIT = 60;
+let history = [];
+let hIndex = -1;
+let restoring = false;
+
+function takeSnapshot() {
+  return {
+    imageDataUrl: state.imageDataUrl,
+    pxPerMeter: state.pxPerMeter,
+    wallHeight: state.wallHeight,
+    wallThicknessM: state.wallThicknessM,
+    walls: structuredClone(state.walls),
+    openings: structuredClone(state.openings),
+    furniture: structuredClone(state.furniture),
+    wallColor: state.wallColor,
+    floorKind: state.floorKind,
+    floorColor: state.floorColor,
+  };
+}
+
+function recordHistory(what) {
+  if (what === 'project') {
+    history = [takeSnapshot()];
+    hIndex = 0;
+    return;
+  }
+  history = history.slice(0, hIndex + 1);
+  history.push(takeSnapshot());
+  if (history.length > HISTORY_LIMIT) history.shift();
+  hIndex = history.length - 1;
+}
+
+async function applySnapshot(s) {
+  restoring = true;
+  const imageChanged = s.imageDataUrl !== state.imageDataUrl;
+  state.imageDataUrl = s.imageDataUrl;
+  state.pxPerMeter = s.pxPerMeter;
+  state.wallHeight = s.wallHeight;
+  state.wallThicknessM = s.wallThicknessM;
+  state.walls = structuredClone(s.walls);
+  state.openings = structuredClone(s.openings);
+  state.furniture = structuredClone(s.furniture);
+  state.wallColor = s.wallColor;
+  state.floorKind = s.floorKind;
+  state.floorColor = s.floorColor;
+  if (imageChanged) {
+    state.image = s.imageDataUrl ? await loadImage(s.imageDataUrl) : null;
+  }
+  emitChange('restore');
+  restoring = false;
+}
+
+export function undo() {
+  if (hIndex > 0) applySnapshot(history[--hIndex]);
+}
+
+export function redo() {
+  if (hIndex < history.length - 1) applySnapshot(history[++hIndex]);
 }
 
 export function wallById(id) { return state.walls.find(w => w.id === id); }
@@ -107,6 +172,9 @@ export function clearProject() {
   state.furniture = [];
   emitChange('project');
 }
+
+// Base snapshot of the empty project so the very first change is undoable.
+recordHistory('project');
 
 // ---------- autosave ----------
 

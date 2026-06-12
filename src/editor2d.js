@@ -7,6 +7,7 @@ import {
   DOOR, WINDOW, loadImage,
 } from './state.js';
 import { detectWalls } from './detect.js';
+import { CATALOG } from './furniture.js';
 
 const SNAP_PX = 12;          // screen px
 const HIT_PX = 8;
@@ -87,6 +88,9 @@ export function initEditor2d() {
       calibPoints = [];
       syncPanel();
       fitView();
+    } else if (what === 'restore') {
+      // selection may reference deleted entities after undo/redo
+      syncPanel();
     }
     render();
   });
@@ -613,6 +617,34 @@ export function render() {
         ctx.lineTo(o.width / 2, wall.thickness * k);
         ctx.stroke();
       }
+    }
+    ctx.restore();
+  }
+
+  // furniture footprints (placed in 3D, shown here for reference)
+  for (const f of state.furniture) {
+    const def = CATALOG[f.type];
+    if (!def) continue;
+    const s = f.scale || 1;
+    const w = metersToPx(def.w * s), d = metersToPx(def.d * s);
+    ctx.save();
+    ctx.translate(metersToPx(f.x), metersToPx(f.z));
+    ctx.rotate(-(f.rotY || 0)); // three.js Y-rotation is CCW seen from above
+    ctx.fillStyle = 'rgba(79, 140, 255, 0.12)';
+    ctx.strokeStyle = 'rgba(110, 164, 255, 0.6)';
+    ctx.lineWidth = 1.2 / view.zoom;
+    ctx.fillRect(-w / 2, -d / 2, w, d);
+    ctx.strokeRect(-w / 2, -d / 2, w, d);
+    // tick marking the front side
+    ctx.beginPath();
+    ctx.moveTo(0, d / 2);
+    ctx.lineTo(0, d / 2 - Math.min(d * 0.3, 8 / view.zoom));
+    ctx.stroke();
+    if (w * view.zoom > 42) {
+      ctx.fillStyle = 'rgba(190, 208, 235, 0.85)';
+      ctx.font = `${11 / view.zoom}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(def.label, 0, 4 / view.zoom);
     }
     ctx.restore();
   }

@@ -26,13 +26,17 @@ where you can place and restyle furniture.
   wardrobe, desk, bookshelf, TV stand, kitchen run, fridge, bathroom set,
   washer, rug, plant, floor lamp — all procedural, no assets to download
 - Click a catalog item, then click in the room to place it
-- Drag furniture to move, `R` to rotate, `Del` to remove,
-  Duplicate button in the panel
+- Drag furniture to move — items snap back-to-wall when near a wall
+  (hold `Alt` for free placement), `R` to rotate, `Del` to remove,
+  Duplicate button and a size slider in the panel
 - Click any furniture to recolor it; click walls or floor to change
   wall color and floor material (wood / tile / dark tile / concrete / carpet)
+- Furniture footprints are drawn on the 2D plan, so both views stay in sync
 - View controls: orbit camera, **Low walls** mode to look inside, **Top** view
+- **📷 PNG** — export a snapshot of the current 3D view for presentations
 
 **Projects**
+- Undo/redo for every edit (`Ctrl+Z` / `Ctrl+Shift+Z`)
 - Autosaves to the browser (localStorage)
 - **Save** / **Open** — export and import the whole project as a JSON file
   (includes the plan image)

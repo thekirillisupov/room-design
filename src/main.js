@@ -2,6 +2,7 @@ import { initEditor2d } from './editor2d.js';
 import { initScene3d, activate3d, deactivate3d } from './scene3d.js';
 import {
   serialize, deserialize, clearProject, loadDemo, tryRestoreAutosave,
+  undo, redo,
 } from './state.js';
 
 initEditor2d();
@@ -60,6 +61,22 @@ document.getElementById('load-input').addEventListener('change', async e => {
     setMode('2d');
   } catch {
     alert('Could not read this file — is it a RoomDesign project (.json)?');
+  }
+});
+
+// ---------- undo / redo ----------
+
+window.addEventListener('keydown', e => {
+  const tag = e.target.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z') {
+    e.preventDefault();
+    e.shiftKey ? redo() : undo();
+  } else if (k === 'y') {
+    e.preventDefault();
+    redo();
   }
 });
 
